@@ -61,6 +61,59 @@ class NoteRepository:
         ).fetchall()
         return [self._row_to_note(row) for row in rows]
 
+    def list_by_folder(self, folder_id: int | None) -> list[Note]:
+        """folder_id=None returns notes that aren't filed in any folder
+        (folder_id IS NULL in the DB), not "all notes" - use list_all() for
+        that. This mirrors how the UI will treat an "Unfiled" pseudo-folder."""
+        rows = self._conn.execute(
+            """
+            SELECT * FROM notes
+            WHERE folder_id IS ?
+            ORDER BY is_pinned DESC, updated_at DESC
+            """,
+            (folder_id,),
+        ).fetchall()
+        return [self._row_to_note(row) for row in rows]
+
+    def search(self, query: str) -> list[Note]:
+        """Full-text search over title+content using the notes_fts index
+        built in schema.sql. WHY FTS5 instead of `LIKE '%query%'`: LIKE
+        can't use an index for a leading wildcard, so it gets slower as
+        note count grows (a full table scan every keystroke). FTS5 is
+        purpose-built for this and stays fast at any scale. It also gives
+        us free ranking/relevance ordering via `ORDER BY rank`."""
+        query = query.strip()
+        if not query:
+            return []
+
+        fts_query = self._build_fts_query(query)
+        rows = self._conn.execute(
+            """
+            SELECT notes.* FROM notes
+            JOIN notes_fts ON notes.id = notes_fts.rowid
+            WHERE notes_fts MATCH ?
+            ORDER BY rank
+            """,
+            (fts_query,),
+        ).fetchall()
+        return [self._row_to_note(row) for row in rows]
+
+    @staticmethod
+    def _build_fts_query(raw_query: str) -> str:
+        """Turns free-typed user text into a safe FTS5 MATCH expression.
+
+        WHY this exists: FTS5's query syntax treats characters like " * -
+        ^ as operators. If a user searches for `#school` or a note with a
+        stray quote, passing that straight to MATCH would raise a syntax
+        error instead of just... searching. We wrap every word in double
+        quotes (making it a literal phrase token to FTS5, stripping its
+        special meaning) and append * for prefix matching, so typing
+        "band" starts matching "bandit" before the word is finished -
+        this is what makes live search-as-you-type feel responsive.
+        """
+        words = raw_query.replace('"', ' ').split()
+        return " ".join(f'"{word}"*' for word in words)
+
     def update(self, note: Note) -> Note:
         if note.id is None:
             raise ValueError("Cannot update a note that has no id (use add() instead)")
@@ -104,3 +157,4 @@ class NoteRepository:
             created_at=datetime.fromisoformat(row["created_at"]),
             updated_at=datetime.fromisoformat(row["updated_at"]),
         )
+

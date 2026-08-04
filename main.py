@@ -20,9 +20,13 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 import config
+from core.folder_manager import FolderManager
 from core.note_manager import NoteManager
+from core.tag_manager import TagManager
 from db.database import Database
+from db.repositories.folder_repository import FolderRepository
 from db.repositories.note_repository import NoteRepository
+from db.repositories.tag_repository import TagRepository
 from ui.main_window import MainWindow
 
 
@@ -37,15 +41,19 @@ def main() -> None:
     ensure_data_dir_exists()
 
     database = Database()  # defaults to the real on-disk DB from config.py
-    database.connect()
-    note_repository = NoteRepository(database.connect())
-    note_manager = NoteManager(note_repository)
+    conn = database.connect()
+
+    note_manager = NoteManager(NoteRepository(conn))
+    folder_manager = FolderManager(FolderRepository(conn))
+    tag_manager = TagManager(TagRepository(conn))
 
     app = QApplication(sys.argv)
-    window = MainWindow(note_manager)
+    window = MainWindow(note_manager, folder_manager, tag_manager)
     window.show()
     sys.exit(app.exec())
 
 
 if __name__ == "__main__":
     main()
+
+

@@ -11,9 +11,13 @@ function and vanishes the moment the connection closes.
 
 import pytest
 
+from core.folder_manager import FolderManager
 from core.note_manager import NoteManager
+from core.tag_manager import TagManager
 from db.database import Database
+from db.repositories.folder_repository import FolderRepository
 from db.repositories.note_repository import NoteRepository
+from db.repositories.tag_repository import TagRepository
 
 
 @pytest.fixture
@@ -30,3 +34,14 @@ def note_manager(db_connection):
     needs to exercise business rules (validation, pinning, etc.) should
     use this instead of talking to NoteRepository directly."""
     return NoteManager(NoteRepository(db_connection))
+
+
+@pytest.fixture
+def folder_manager(db_connection):
+    return FolderManager(FolderRepository(db_connection))
+
+
+@pytest.fixture
+def tag_manager(db_connection):
+    return TagManager(TagRepository(db_connection))
+

@@ -17,6 +17,21 @@ from datetime import datetime
 
 
 @dataclass
+class Folder:
+    id: int | None
+    name: str
+    parent_id: int | None = None
+    created_at: datetime = field(default_factory=datetime.now)
+
+
+@dataclass
+class Tag:
+    id: int | None
+    name: str
+    color: str | None = None
+
+
+@dataclass
 class Note:
     id: int | None
     title: str
@@ -27,3 +42,4 @@ class Note:
     note_type: str = "text"          # "text" | "checklist" (enforced properly in Step 6)
     created_at: datetime = field(default_factory=datetime.now)
     updated_at: datetime = field(default_factory=datetime.now)
+

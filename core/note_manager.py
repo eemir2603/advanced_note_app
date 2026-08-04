@@ -42,6 +42,12 @@ class NoteManager:
     def list_notes(self) -> list[Note]:
         return self._repo.list_all()
 
+    def list_notes_in_folder(self, folder_id: int | None) -> list[Note]:
+        return self._repo.list_by_folder(folder_id)
+
+    def search_notes(self, query: str) -> list[Note]:
+        return self._repo.search(query)
+
     def update_note_content(self, note_id: int, title: str | None = None, content: str | None = None) -> Note:
         """Partial update: pass only the fields you want to change.
         WHY partial rather than requiring a full Note object: this is what
@@ -73,3 +79,12 @@ class NoteManager:
 
         note.is_pinned = not note.is_pinned
         return self._repo.update(note)
+
+    def move_note_to_folder(self, note_id: int, folder_id: int | None) -> Note:
+        note = self._repo.get_by_id(note_id)
+        if note is None:
+            raise ValueError(f"No note with id={note_id}")
+
+        note.folder_id = folder_id
+        return self._repo.update(note)
+
