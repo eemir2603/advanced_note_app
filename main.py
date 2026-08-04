@@ -20,10 +20,12 @@ import sys
 from PySide6.QtWidgets import QApplication
 
 import config
+from core.checklist_manager import ChecklistManager
 from core.folder_manager import FolderManager
 from core.note_manager import NoteManager
 from core.tag_manager import TagManager
 from db.database import Database
+from db.repositories.checklist_repository import ChecklistRepository
 from db.repositories.folder_repository import FolderRepository
 from db.repositories.note_repository import NoteRepository
 from db.repositories.tag_repository import TagRepository
@@ -46,9 +48,10 @@ def main() -> None:
     note_manager = NoteManager(NoteRepository(conn))
     folder_manager = FolderManager(FolderRepository(conn))
     tag_manager = TagManager(TagRepository(conn))
+    checklist_manager = ChecklistManager(ChecklistRepository(conn))
 
     app = QApplication(sys.argv)
-    window = MainWindow(note_manager, folder_manager, tag_manager)
+    window = MainWindow(note_manager, folder_manager, tag_manager, checklist_manager)
     window.show()
     sys.exit(app.exec())
 

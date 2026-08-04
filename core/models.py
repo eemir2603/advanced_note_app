@@ -32,6 +32,15 @@ class Tag:
 
 
 @dataclass
+class ChecklistItem:
+    id: int | None
+    note_id: int
+    text: str
+    is_checked: bool = False
+    position: int = 0
+
+
+@dataclass
 class Note:
     id: int | None
     title: str

@@ -1,20 +1,15 @@
 """
 MainWindow — assembles the UI and wires it to NoteManager, FolderManager,
-and TagManager.
+TagManager, and ChecklistManager.
 
-WHY three managers instead of one "AppManager" god object:
-Each manager still only knows its own domain (notes / folders / tags).
-MainWindow is the one place allowed to coordinate across all three - e.g.
-"when a folder is selected, ask NoteManager for notes in it" is
-coordination logic, which is exactly MainWindow's job, not any manager's.
-
-WHY filter state (folder/tag/search) lives in MainWindow as plain
-attributes instead of, say, being recomputed from widget state every time:
-Three independent inputs (folder click, tag click, search typing) all need
-to agree on "what notes are currently shown." Keeping the resolved state
-as a couple of attributes and having ONE method (_apply_filters) decide
-what to display keeps that logic in one place instead of scattered across
-three signal handlers, each re-deriving it slightly differently.
+WHY checklist item signals are re-emitted through NoteEditorWidget instead
+of MainWindow reaching directly into editor.checklist_widget:
+MainWindow already only talks to NoteEditorWidget's public signals, never
+its internal children. If checklist_widget were reached into directly,
+NoteEditorWidget's internal layout would leak into MainWindow, making it
+harder to change ChecklistWidget's internals later without also touching
+MainWindow. This is the same encapsulation principle as note_list.py
+wrapping QListView instead of MainWindow touching a raw QAbstractListModel.
 """
 
 from PySide6.QtWidgets import (
@@ -26,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 import config
+from core.checklist_manager import ChecklistManager
 from core.folder_manager import FolderManager
 from core.models import Note
 from core.note_manager import NoteManager
@@ -42,11 +38,13 @@ class MainWindow(QMainWindow):
         note_manager: NoteManager,
         folder_manager: FolderManager,
         tag_manager: TagManager,
+        checklist_manager: ChecklistManager,
     ):
         super().__init__()
         self._note_manager = note_manager
         self._folder_manager = folder_manager
         self._tag_manager = tag_manager
+        self._checklist_manager = checklist_manager
 
         self._selected_note_id: int | None = None
         self._active_folder_filter: object = ALL_NOTES  # ALL_NOTES | None | int
@@ -67,14 +65,19 @@ class MainWindow(QMainWindow):
         self.note_list = NoteListWidget()
         self.note_editor = NoteEditorWidget()
 
-        self.new_button = QPushButton("+ New Note")
+        self.new_note_button = QPushButton("+ New Note")
+        self.new_checklist_button = QPushButton("+ New Checklist")
+        self.pin_button = QPushButton("📌 Pin")
+        self.pin_button.setEnabled(False)
         self.delete_button = QPushButton("Delete Note")
         self.delete_button.setEnabled(False)
 
         note_column_layout = QVBoxLayout()
         note_column_layout.addWidget(self.search_bar)
-        note_column_layout.addWidget(self.new_button)
+        note_column_layout.addWidget(self.new_note_button)
+        note_column_layout.addWidget(self.new_checklist_button)
         note_column_layout.addWidget(self.note_list)
+        note_column_layout.addWidget(self.pin_button)
         note_column_layout.addWidget(self.delete_button)
 
         note_column = QWidget()
@@ -93,12 +96,19 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
 
     def _connect_signals(self) -> None:
-        self.new_button.clicked.connect(self._on_new_note_clicked)
+        self.new_note_button.clicked.connect(self._on_new_note_clicked)
+        self.new_checklist_button.clicked.connect(self._on_new_checklist_clicked)
+        self.pin_button.clicked.connect(self._on_pin_clicked)
         self.delete_button.clicked.connect(self._on_delete_clicked)
         self.note_list.note_selected.connect(self._on_note_selected)
+
         self.note_editor.title_changed.connect(self._on_title_changed)
         self.note_editor.content_changed.connect(self._on_content_changed)
         self.note_editor.tags_changed.connect(self._on_tags_changed)
+        self.note_editor.checklist_item_added.connect(self._on_checklist_item_added)
+        self.note_editor.checklist_item_toggled.connect(self._on_checklist_item_toggled)
+        self.note_editor.checklist_item_text_edited.connect(self._on_checklist_item_text_edited)
+        self.note_editor.checklist_item_deleted.connect(self._on_checklist_item_deleted)
 
         self.sidebar.folder_selected.connect(self._on_folder_filter_changed)
         self.sidebar.tag_selected.connect(self._on_tag_filter_changed)
@@ -109,8 +119,15 @@ class MainWindow(QMainWindow):
     # --- event handlers: notes ------------------------------------------
 
     def _on_new_note_clicked(self) -> None:
+        self._create_note(note_type="text")
+
+    def _on_new_checklist_clicked(self) -> None:
+        self._create_note(note_type="checklist")
+
+    def _create_note(self, note_type: str) -> None:
         folder_id = self._active_folder_filter if self._active_folder_filter != ALL_NOTES else None
-        note = self._note_manager.create_note(title="Untitled note", folder_id=folder_id)
+        title = "Untitled note" if note_type == "text" else "Untitled checklist"
+        note = self._note_manager.create_note(title=title, folder_id=folder_id, note_type=note_type)
         self._apply_filters()
         self._select_note(note)
 
@@ -120,8 +137,16 @@ class MainWindow(QMainWindow):
         self._note_manager.delete_note(self._selected_note_id)
         self._selected_note_id = None
         self.note_editor.clear()
+        self.pin_button.setEnabled(False)
         self.delete_button.setEnabled(False)
         self._apply_filters()
+
+    def _on_pin_clicked(self) -> None:
+        if self._selected_note_id is None:
+            return
+        note = self._note_manager.toggle_pin(self._selected_note_id)
+        self._update_pin_button_label(note.is_pinned)
+        self._apply_filters(keep_selection=True)
 
     def _on_note_selected(self, note: Note) -> None:
         self._select_note(note)
@@ -144,7 +169,36 @@ class MainWindow(QMainWindow):
         if self._selected_note_id is None:
             return
         self._tag_manager.set_tags_for_note(self._selected_note_id, tag_names)
-        self._reload_sidebar(keep_folder_selection=True)  # new tags may need to appear in the tag list
+        self._reload_sidebar(keep_folder_selection=True)
+
+    # --- event handlers: checklist items ---------------------------------
+
+    def _on_checklist_item_added(self, text: str) -> None:
+        if self._selected_note_id is None:
+            return
+        self._checklist_manager.add_item(self._selected_note_id, text)
+        self._refresh_checklist()
+
+    def _on_checklist_item_toggled(self, item_id: int) -> None:
+        self._checklist_manager.toggle_item(item_id)
+        self._refresh_checklist()
+
+    def _on_checklist_item_text_edited(self, item_id: int, new_text: str) -> None:
+        try:
+            self._checklist_manager.update_item_text(item_id, new_text)
+        except ValueError:
+            pass  # user cleared the text field - ignore rather than crash
+        self._refresh_checklist()
+
+    def _on_checklist_item_deleted(self, item_id: int) -> None:
+        self._checklist_manager.delete_item(item_id)
+        self._refresh_checklist()
+
+    def _refresh_checklist(self) -> None:
+        if self._selected_note_id is None:
+            return
+        items = self._checklist_manager.list_items(self._selected_note_id)
+        self.note_editor.checklist_widget.load_items(items)
 
     # --- event handlers: filters -----------------------------------------
 
@@ -171,8 +225,16 @@ class MainWindow(QMainWindow):
     def _select_note(self, note: Note) -> None:
         self._selected_note_id = note.id
         tag_names = [t.name for t in self._tag_manager.tags_for_note(note.id)]
-        self.note_editor.load_note(note, tag_names)
+        checklist_items = (
+            self._checklist_manager.list_items(note.id) if note.note_type == "checklist" else None
+        )
+        self.note_editor.load_note(note, tag_names, checklist_items)
         self.delete_button.setEnabled(True)
+        self.pin_button.setEnabled(True)
+        self._update_pin_button_label(note.is_pinned)
+
+    def _update_pin_button_label(self, is_pinned: bool) -> None:
+        self.pin_button.setText("📌 Unpin" if is_pinned else "📌 Pin")
 
     def _apply_filters(self, keep_selection: bool = False) -> None:
         """The single place that decides 'which notes are currently
@@ -195,6 +257,7 @@ class MainWindow(QMainWindow):
         if not keep_selection:
             self._selected_note_id = None
             self.note_editor.clear()
+            self.pin_button.setEnabled(False)
             self.delete_button.setEnabled(False)
 
     def _reload_sidebar(self, keep_folder_selection: bool = False) -> None:

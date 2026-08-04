@@ -28,12 +28,20 @@ class NoteManager:
     def __init__(self, note_repository: NoteRepository):
         self._repo = note_repository
 
-    def create_note(self, title: str, content: str = "", folder_id: int | None = None) -> Note:
+    def create_note(
+        self,
+        title: str,
+        content: str = "",
+        folder_id: int | None = None,
+        note_type: str = "text",
+    ) -> Note:
         title = title.strip()
         if not title:
             raise ValueError("Note title cannot be empty")
+        if note_type not in ("text", "checklist"):
+            raise ValueError(f"Invalid note_type: {note_type}")
 
-        note = Note(id=None, title=title, content=content, folder_id=folder_id)
+        note = Note(id=None, title=title, content=content, folder_id=folder_id, note_type=note_type)
         return self._repo.add(note)
 
     def get_note(self, note_id: int) -> Note | None:
