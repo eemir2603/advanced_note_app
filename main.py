@@ -2,27 +2,28 @@
 Application entrypoint.
 
 WHY main.py stays this thin:
-This file's only job is to (1) make sure the data directory exists,
-(2) start the Qt event loop, (3) show the main window. It should NEVER
-contain business logic - if you find yourself writing "if note.is_pinned"
-here, that logic belongs in core/note_manager.py instead.
+This file's only job is to build the dependency chain (Database ->
+NoteRepository -> NoteManager -> MainWindow) and start the Qt event loop.
+It should NEVER contain business logic - if you find yourself writing
+"if note.is_pinned" here, that logic belongs in core/note_manager.py
+instead.
 
-Right now (Step 1) this just proves the skeleton works: an empty window
-opens. No database, no note logic yet - that's Step 2.
+WHY the wiring happens here and nowhere else:
+This is the ONE place in the whole app that knows about every layer at
+once (db, core, ui). Every other file only knows about the layer directly
+below it. That's what makes each layer independently testable - and it
+means "how is everything connected" has exactly one place to look.
 """
 
 import sys
 
-from PySide6.QtWidgets import QApplication, QMainWindow
+from PySide6.QtWidgets import QApplication
 
 import config
-
-
-class MainWindow(QMainWindow):
-    def __init__(self):
-        super().__init__()
-        self.setWindowTitle(f"{config.APP_NAME} — v0.1 (skeleton)")
-        self.resize(1000, 650)
+from core.note_manager import NoteManager
+from db.database import Database
+from db.repositories.note_repository import NoteRepository
+from ui.main_window import MainWindow
 
 
 def ensure_data_dir_exists() -> None:
@@ -35,8 +36,13 @@ def ensure_data_dir_exists() -> None:
 def main() -> None:
     ensure_data_dir_exists()
 
+    database = Database()  # defaults to the real on-disk DB from config.py
+    database.connect()
+    note_repository = NoteRepository(database.connect())
+    note_manager = NoteManager(note_repository)
+
     app = QApplication(sys.argv)
-    window = MainWindow()
+    window = MainWindow(note_manager)
     window.show()
     sys.exit(app.exec())
 
