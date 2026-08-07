@@ -23,12 +23,16 @@ import config
 from core.checklist_manager import ChecklistManager
 from core.folder_manager import FolderManager
 from core.note_manager import NoteManager
+from core.reminder_manager import ReminderManager
 from core.tag_manager import TagManager
 from db.database import Database
 from db.repositories.checklist_repository import ChecklistRepository
 from db.repositories.folder_repository import FolderRepository
 from db.repositories.note_repository import NoteRepository
+from db.repositories.reminder_repository import ReminderRepository
 from db.repositories.tag_repository import TagRepository
+from services.notification_service import NotificationService
+from services.scheduler import ReminderScheduler
 from ui.main_window import MainWindow
 
 
@@ -49,9 +53,21 @@ def main() -> None:
     folder_manager = FolderManager(FolderRepository(conn))
     tag_manager = TagManager(TagRepository(conn))
     checklist_manager = ChecklistManager(ChecklistRepository(conn))
+    reminder_manager = ReminderManager(ReminderRepository(conn))
+
+    notification_service = NotificationService()
+    reminder_scheduler = ReminderScheduler(reminder_manager)
 
     app = QApplication(sys.argv)
-    window = MainWindow(note_manager, folder_manager, tag_manager, checklist_manager)
+    window = MainWindow(
+        note_manager,
+        folder_manager,
+        tag_manager,
+        checklist_manager,
+        reminder_manager,
+        notification_service,
+        reminder_scheduler,
+    )
     window.show()
     sys.exit(app.exec())
 

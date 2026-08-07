@@ -14,7 +14,9 @@ wrapping QListView instead of MainWindow touching a raw QAbstractListModel.
 
 from PySide6.QtWidgets import (
     QHBoxLayout,
+    QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -23,9 +25,13 @@ from PySide6.QtWidgets import (
 import config
 from core.checklist_manager import ChecklistManager
 from core.folder_manager import FolderManager
-from core.models import Note
+from core.models import Note, Reminder
 from core.note_manager import NoteManager
+from core.reminder_manager import ReminderManager
 from core.tag_manager import TagManager
+from services.notification_service import NotificationService
+from services.scheduler import ReminderScheduler
+from ui.dialogs.reminder_dialog import ReminderDialog
 from ui.widgets.note_editor import NoteEditorWidget
 from ui.widgets.note_list import NoteListWidget
 from ui.widgets.search_bar import SearchBarWidget
@@ -39,12 +45,18 @@ class MainWindow(QMainWindow):
         folder_manager: FolderManager,
         tag_manager: TagManager,
         checklist_manager: ChecklistManager,
+        reminder_manager: ReminderManager,
+        notification_service: NotificationService,
+        reminder_scheduler: ReminderScheduler,
     ):
         super().__init__()
         self._note_manager = note_manager
         self._folder_manager = folder_manager
         self._tag_manager = tag_manager
         self._checklist_manager = checklist_manager
+        self._reminder_manager = reminder_manager
+        self._notification_service = notification_service
+        self._reminder_scheduler = reminder_scheduler
 
         self._selected_note_id: int | None = None
         self._active_folder_filter: object = ALL_NOTES  # ALL_NOTES | None | int
@@ -59,6 +71,9 @@ class MainWindow(QMainWindow):
         self._reload_sidebar()
         self._apply_filters()
 
+        self._reminder_scheduler.reminder_due.connect(self._on_reminder_due)
+        self._reminder_scheduler.start()
+
     def _build_ui(self) -> None:
         self.sidebar = SidebarWidget()
         self.search_bar = SearchBarWidget()
@@ -69,6 +84,10 @@ class MainWindow(QMainWindow):
         self.new_checklist_button = QPushButton("+ New Checklist")
         self.pin_button = QPushButton("📌 Pin")
         self.pin_button.setEnabled(False)
+        self.reminder_button = QPushButton("⏰ Set Reminder")
+        self.reminder_button.setEnabled(False)
+        self.reminder_label = QLabel("")
+        self.reminder_label.setWordWrap(True)
         self.delete_button = QPushButton("Delete Note")
         self.delete_button.setEnabled(False)
 
@@ -78,6 +97,8 @@ class MainWindow(QMainWindow):
         note_column_layout.addWidget(self.new_checklist_button)
         note_column_layout.addWidget(self.note_list)
         note_column_layout.addWidget(self.pin_button)
+        note_column_layout.addWidget(self.reminder_button)
+        note_column_layout.addWidget(self.reminder_label)
         note_column_layout.addWidget(self.delete_button)
 
         note_column = QWidget()
@@ -99,6 +120,7 @@ class MainWindow(QMainWindow):
         self.new_note_button.clicked.connect(self._on_new_note_clicked)
         self.new_checklist_button.clicked.connect(self._on_new_checklist_clicked)
         self.pin_button.clicked.connect(self._on_pin_clicked)
+        self.reminder_button.clicked.connect(self._on_reminder_button_clicked)
         self.delete_button.clicked.connect(self._on_delete_clicked)
         self.note_list.note_selected.connect(self._on_note_selected)
 
@@ -138,6 +160,8 @@ class MainWindow(QMainWindow):
         self._selected_note_id = None
         self.note_editor.clear()
         self.pin_button.setEnabled(False)
+        self.reminder_button.setEnabled(False)
+        self.reminder_label.setText("")
         self.delete_button.setEnabled(False)
         self._apply_filters()
 
@@ -147,6 +171,40 @@ class MainWindow(QMainWindow):
         note = self._note_manager.toggle_pin(self._selected_note_id)
         self._update_pin_button_label(note.is_pinned)
         self._apply_filters(keep_selection=True)
+
+    def _on_reminder_button_clicked(self) -> None:
+        if self._selected_note_id is None:
+            return
+        result = ReminderDialog.get_reminder_details(self)
+        if result is None:
+            return  # user cancelled
+        trigger_time, recurrence_rule = result
+        self._reminder_manager.create_reminder(self._selected_note_id, trigger_time, recurrence_rule)
+        self._update_reminder_label()
+
+    def _on_reminder_due(self, reminder: Reminder) -> None:
+        note = self._note_manager.get_note(reminder.note_id)
+        note_title = note.title if note else "Note"
+
+        self._notification_service.notify(
+            title=f"{config.APP_NAME} Reminder", message=note_title
+        )
+
+        # The OS notification alone can't offer a "Snooze" button (plyer
+        # doesn't support interactive actions across all platforms), so we
+        # follow it with an in-app dialog that can.
+        box = QMessageBox(self)
+        box.setWindowTitle("Reminder")
+        box.setText(f"Reminder: {note_title}")
+        snooze_button = box.addButton("Snooze 10 min", QMessageBox.ActionRole)
+        box.addButton("Dismiss", QMessageBox.AcceptRole)
+        box.exec()
+
+        if box.clickedButton() == snooze_button:
+            self._reminder_manager.snooze(reminder.id)
+
+        if self._selected_note_id == reminder.note_id:
+            self._update_reminder_label()
 
     def _on_note_selected(self, note: Note) -> None:
         self._select_note(note)
@@ -231,7 +289,24 @@ class MainWindow(QMainWindow):
         self.note_editor.load_note(note, tag_names, checklist_items)
         self.delete_button.setEnabled(True)
         self.pin_button.setEnabled(True)
+        self.reminder_button.setEnabled(True)
         self._update_pin_button_label(note.is_pinned)
+        self._update_reminder_label()
+
+    def _update_reminder_label(self) -> None:
+        if self._selected_note_id is None:
+            self.reminder_label.setText("")
+            return
+        reminders = [
+            r for r in self._reminder_manager.list_reminders_for_note(self._selected_note_id) if r.is_active
+        ]
+        if not reminders:
+            self.reminder_label.setText("No reminder set")
+            return
+        next_reminder = min(reminders, key=lambda r: r.trigger_time)
+        when = next_reminder.trigger_time.strftime("%b %d, %Y %H:%M")
+        repeat = f" ({next_reminder.recurrence_rule})" if next_reminder.recurrence_rule else ""
+        self.reminder_label.setText(f"⏰ {when}{repeat}")
 
     def _update_pin_button_label(self, is_pinned: bool) -> None:
         self.pin_button.setText("📌 Unpin" if is_pinned else "📌 Pin")
@@ -258,6 +333,8 @@ class MainWindow(QMainWindow):
             self._selected_note_id = None
             self.note_editor.clear()
             self.pin_button.setEnabled(False)
+            self.reminder_button.setEnabled(False)
+            self.reminder_label.setText("")
             self.delete_button.setEnabled(False)
 
     def _reload_sidebar(self, keep_folder_selection: bool = False) -> None:

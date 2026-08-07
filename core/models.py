@@ -41,6 +41,16 @@ class ChecklistItem:
 
 
 @dataclass
+class Reminder:
+    id: int | None
+    note_id: int
+    trigger_time: datetime
+    recurrence_rule: str | None = None   # None | "daily" | "weekly" | "monthly"
+    is_active: bool = True
+    snoozed_until: datetime | None = None
+
+
+@dataclass
 class Note:
     id: int | None
     title: str

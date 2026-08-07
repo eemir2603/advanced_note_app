@@ -14,11 +14,13 @@ import pytest
 from core.checklist_manager import ChecklistManager
 from core.folder_manager import FolderManager
 from core.note_manager import NoteManager
+from core.reminder_manager import ReminderManager
 from core.tag_manager import TagManager
 from db.database import Database
 from db.repositories.checklist_repository import ChecklistRepository
 from db.repositories.folder_repository import FolderRepository
 from db.repositories.note_repository import NoteRepository
+from db.repositories.reminder_repository import ReminderRepository
 from db.repositories.tag_repository import TagRepository
 
 
@@ -51,4 +53,9 @@ def tag_manager(db_connection):
 @pytest.fixture
 def checklist_manager(db_connection):
     return ChecklistManager(ChecklistRepository(db_connection))
+
+
+@pytest.fixture
+def reminder_manager(db_connection):
+    return ReminderManager(ReminderRepository(db_connection))
 
