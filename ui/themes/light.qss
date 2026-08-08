@@ -1,0 +1,117 @@
+/*
+Light theme for NoteForge. Mirrors dark.qss's structure/selectors exactly
+so the two themes stay easy to compare and keep in sync - only the color
+values differ.
+*/
+
+QWidget {
+    background-color: #ffffff;
+    color: #1e1e1e;
+    font-size: 13px;
+}
+
+QMainWindow {
+    background-color: #ffffff;
+}
+
+QLineEdit, QTextEdit, QTextBrowser {
+    background-color: #f5f5f5;
+    color: #1e1e1e;
+    border: 1px solid #d0d0d0;
+    border-radius: 4px;
+    padding: 6px;
+    selection-background-color: #cce5ff;
+}
+
+QLineEdit:focus, QTextEdit:focus {
+    border: 1px solid #1976d2;
+}
+
+QPushButton {
+    background-color: #f0f0f0;
+    color: #1e1e1e;
+    border: 1px solid #d0d0d0;
+    border-radius: 4px;
+    padding: 6px 10px;
+}
+
+QPushButton:hover {
+    background-color: #e0e0e0;
+}
+
+QPushButton:pressed {
+    background-color: #cce5ff;
+}
+
+QPushButton:disabled {
+    color: #a0a0a0;
+    background-color: #f5f5f5;
+}
+
+QPushButton:checkable:checked {
+    background-color: #cce5ff;
+    border: 1px solid #1976d2;
+}
+
+QListView, QListWidget {
+    background-color: #ffffff;
+    border: 1px solid #d0d0d0;
+    border-radius: 4px;
+    outline: none;
+}
+
+QListView::item, QListWidget::item {
+    padding: 6px;
+}
+
+QListView::item:selected, QListWidget::item:selected {
+    background-color: #1976d2;
+    color: #ffffff;
+}
+
+QListView::item:hover, QListWidget::item:hover {
+    background-color: #e8f0fe;
+}
+
+QLabel {
+    color: #555555;
+}
+
+QCheckBox {
+    color: #1e1e1e;
+}
+
+QMenuBar {
+    background-color: #f0f0f0;
+    color: #1e1e1e;
+}
+
+QMenuBar::item:selected {
+    background-color: #e0e0e0;
+}
+
+QMenu {
+    background-color: #ffffff;
+    color: #1e1e1e;
+    border: 1px solid #d0d0d0;
+}
+
+QMenu::item:selected {
+    background-color: #cce5ff;
+}
+
+QScrollBar:vertical {
+    background: #ffffff;
+    width: 12px;
+}
+
+QScrollBar::handle:vertical {
+    background: #d0d0d0;
+    border-radius: 6px;
+    min-height: 20px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #b0b0b0;
+}
+

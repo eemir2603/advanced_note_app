@@ -1,0 +1,122 @@
+/*
+Dark theme for NoteForge.
+
+WHY QSS (Qt Style Sheets) instead of setting colors on each widget in
+Python code: QSS is CSS-like and lives entirely separate from layout code.
+Switching themes becomes "swap which file gets loaded" instead of hunting
+through every widget constructor for a hardcoded QColor(...) call. It also
+means designing a theme doesn't require touching Python at all - you could
+hand this file to someone who only knows CSS.
+*/
+
+QWidget {
+    background-color: #1e1e1e;
+    color: #e0e0e0;
+    font-size: 13px;
+}
+
+QMainWindow {
+    background-color: #1e1e1e;
+}
+
+QLineEdit, QTextEdit, QTextBrowser {
+    background-color: #252526;
+    color: #e0e0e0;
+    border: 1px solid #3c3c3c;
+    border-radius: 4px;
+    padding: 6px;
+    selection-background-color: #264f78;
+}
+
+QLineEdit:focus, QTextEdit:focus {
+    border: 1px solid #4fc3f7;
+}
+
+QPushButton {
+    background-color: #2d2d30;
+    color: #e0e0e0;
+    border: 1px solid #3c3c3c;
+    border-radius: 4px;
+    padding: 6px 10px;
+}
+
+QPushButton:hover {
+    background-color: #3c3c3c;
+}
+
+QPushButton:pressed {
+    background-color: #094771;
+}
+
+QPushButton:disabled {
+    color: #6a6a6a;
+    background-color: #252526;
+}
+
+QPushButton:checkable:checked {
+    background-color: #094771;
+    border: 1px solid #4fc3f7;
+}
+
+QListView, QListWidget {
+    background-color: #1e1e1e;
+    border: 1px solid #3c3c3c;
+    border-radius: 4px;
+    outline: none;
+}
+
+QListView::item, QListWidget::item {
+    padding: 6px;
+}
+
+QListView::item:selected, QListWidget::item:selected {
+    background-color: #094771;
+    color: #ffffff;
+}
+
+QListView::item:hover, QListWidget::item:hover {
+    background-color: #2a2d2e;
+}
+
+QLabel {
+    color: #a0a0a0;
+}
+
+QCheckBox {
+    color: #e0e0e0;
+}
+
+QMenuBar {
+    background-color: #2d2d30;
+    color: #e0e0e0;
+}
+
+QMenuBar::item:selected {
+    background-color: #3c3c3c;
+}
+
+QMenu {
+    background-color: #2d2d30;
+    color: #e0e0e0;
+    border: 1px solid #3c3c3c;
+}
+
+QMenu::item:selected {
+    background-color: #094771;
+}
+
+QScrollBar:vertical {
+    background: #1e1e1e;
+    width: 12px;
+}
+
+QScrollBar::handle:vertical {
+    background: #3c3c3c;
+    border-radius: 6px;
+    min-height: 20px;
+}
+
+QScrollBar::handle:vertical:hover {
+    background: #4a4a4a;
+}
+

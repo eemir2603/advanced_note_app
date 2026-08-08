@@ -12,7 +12,9 @@ MainWindow. This is the same encapsulation principle as note_list.py
 wrapping QListView instead of MainWindow touching a raw QAbstractListModel.
 """
 
+from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -31,16 +33,19 @@ from core.reminder_manager import ReminderManager
 from core.tag_manager import TagManager
 from services.notification_service import NotificationService
 from services.scheduler import ReminderScheduler
+from ui import theme_manager
 from ui.dialogs.reminder_dialog import ReminderDialog
 from ui.widgets.note_editor import NoteEditorWidget
 from ui.widgets.note_list import NoteListWidget
 from ui.widgets.search_bar import SearchBarWidget
 from ui.widgets.sidebar import ALL_NOTES, SidebarWidget
+from utils.settings import AppSettings
 
 
 class MainWindow(QMainWindow):
     def __init__(
         self,
+        app: QApplication,
         note_manager: NoteManager,
         folder_manager: FolderManager,
         tag_manager: TagManager,
@@ -48,8 +53,10 @@ class MainWindow(QMainWindow):
         reminder_manager: ReminderManager,
         notification_service: NotificationService,
         reminder_scheduler: ReminderScheduler,
+        settings: AppSettings,
     ):
         super().__init__()
+        self._app = app
         self._note_manager = note_manager
         self._folder_manager = folder_manager
         self._tag_manager = tag_manager
@@ -57,6 +64,7 @@ class MainWindow(QMainWindow):
         self._reminder_manager = reminder_manager
         self._notification_service = notification_service
         self._reminder_scheduler = reminder_scheduler
+        self._settings = settings
 
         self._selected_note_id: int | None = None
         self._active_folder_filter: object = ALL_NOTES  # ALL_NOTES | None | int
@@ -66,6 +74,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(config.APP_NAME)
         self.resize(1150, 650)
 
+        self._build_menu_bar()
         self._build_ui()
         self._connect_signals()
         self._reload_sidebar()
@@ -73,6 +82,13 @@ class MainWindow(QMainWindow):
 
         self._reminder_scheduler.reminder_due.connect(self._on_reminder_due)
         self._reminder_scheduler.start()
+
+    def _build_menu_bar(self) -> None:
+        view_menu = self.menuBar().addMenu("&View")
+
+        self.toggle_theme_action = QAction("Toggle Dark / Light Mode", self)
+        self.toggle_theme_action.triggered.connect(self._on_toggle_theme)
+        view_menu.addAction(self.toggle_theme_action)
 
     def _build_ui(self) -> None:
         self.sidebar = SidebarWidget()
@@ -277,6 +293,12 @@ class MainWindow(QMainWindow):
     def _on_new_folder_requested(self, name: str) -> None:
         self._folder_manager.create_folder(name)
         self._reload_sidebar()
+
+    def _on_toggle_theme(self) -> None:
+        current = self._settings.get_theme()
+        new_theme = "light" if current == "dark" else "dark"
+        theme_manager.apply_theme(self._app, new_theme)
+        self._settings.set_theme(new_theme)
 
     # --- helpers ----------------------------------------------------------
 

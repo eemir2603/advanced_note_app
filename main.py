@@ -33,7 +33,9 @@ from db.repositories.reminder_repository import ReminderRepository
 from db.repositories.tag_repository import TagRepository
 from services.notification_service import NotificationService
 from services.scheduler import ReminderScheduler
+from ui import theme_manager
 from ui.main_window import MainWindow
+from utils.settings import AppSettings
 
 
 def ensure_data_dir_exists() -> None:
@@ -57,9 +59,13 @@ def main() -> None:
 
     notification_service = NotificationService()
     reminder_scheduler = ReminderScheduler(reminder_manager)
+    settings = AppSettings()
 
     app = QApplication(sys.argv)
+    theme_manager.apply_theme(app, settings.get_theme())
+
     window = MainWindow(
+        app,
         note_manager,
         folder_manager,
         tag_manager,
@@ -67,6 +73,7 @@ def main() -> None:
         reminder_manager,
         notification_service,
         reminder_scheduler,
+        settings,
     )
     window.show()
     sys.exit(app.exec())
