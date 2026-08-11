@@ -129,6 +129,7 @@ class NoteEditorWidget(QWidget):
         note: Note,
         tag_names: list[str] | None = None,
         checklist_items: list[ChecklistItem] | None = None,
+        locked: bool = False,
     ) -> None:
         self._loading = True
         self._current_note = note
@@ -142,14 +143,22 @@ class NoteEditorWidget(QWidget):
             self.preview_toggle_button.setVisible(False)
         else:
             self.type_stack.setCurrentIndex(_TEXT_PAGE)
-            self.content_field.setPlainText(note.content)
-            self.preview_toggle_button.setVisible(True)
+            self.preview_toggle_button.setVisible(not locked)
             self.preview_toggle_button.setChecked(False)
             self.body_stack.setCurrentIndex(_EDIT_MODE)
+
+            if locked:
+                self.content_field.setPlainText("🔒 This note is encrypted. Unlock it from the Security menu to view.")
+                self.content_field.setReadOnly(True)
+            else:
+                self.content_field.setPlainText(note.content)
+                self.content_field.setReadOnly(False)
 
         self._set_status("")
         self._loading = False
         self.set_enabled(True)
+        if locked:
+            self.content_field.setEnabled(True)  # keep readable even though the rest is locked
 
     def clear(self) -> None:
         self._loading = True
@@ -157,6 +166,7 @@ class NoteEditorWidget(QWidget):
         self.title_field.clear()
         self.tags_field.clear()
         self.content_field.clear()
+        self.content_field.setReadOnly(False)
         self.checklist_widget.clear()
         self._set_status("")
         self._loading = False

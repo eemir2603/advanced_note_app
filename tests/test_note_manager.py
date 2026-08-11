@@ -71,3 +71,22 @@ def test_delete_note_removes_it(note_manager):
     note_manager.delete_note(note.id)
 
     assert note_manager.get_note(note.id) is None
+
+
+def test_create_note_can_be_marked_encrypted(note_manager):
+    note = note_manager.create_note(title="Secret", content="ciphertext-blob", is_encrypted=True)
+
+    assert note.is_encrypted is True
+    assert note_manager.get_note(note.id).is_encrypted is True
+
+
+def test_set_encrypted_flips_flag(note_manager):
+    note = note_manager.create_note(title="Some note")
+    assert note.is_encrypted is False
+
+    encrypted = note_manager.set_encrypted(note.id, True)
+    assert encrypted.is_encrypted is True
+
+    decrypted = note_manager.set_encrypted(note.id, False)
+    assert decrypted.is_encrypted is False
+

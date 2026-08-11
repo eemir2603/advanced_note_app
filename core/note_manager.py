@@ -34,6 +34,7 @@ class NoteManager:
         content: str = "",
         folder_id: int | None = None,
         note_type: str = "text",
+        is_encrypted: bool = False,
     ) -> Note:
         title = title.strip()
         if not title:
@@ -41,7 +42,14 @@ class NoteManager:
         if note_type not in ("text", "checklist"):
             raise ValueError(f"Invalid note_type: {note_type}")
 
-        note = Note(id=None, title=title, content=content, folder_id=folder_id, note_type=note_type)
+        note = Note(
+            id=None,
+            title=title,
+            content=content,
+            folder_id=folder_id,
+            note_type=note_type,
+            is_encrypted=is_encrypted,
+        )
         return self._repo.add(note)
 
     def get_note(self, note_id: int) -> Note | None:
@@ -94,5 +102,20 @@ class NoteManager:
             raise ValueError(f"No note with id={note_id}")
 
         note.folder_id = folder_id
+        return self._repo.update(note)
+
+    def set_encrypted(self, note_id: int, is_encrypted: bool) -> Note:
+        """Flips the is_encrypted flag on an existing note. WHY this is
+        separate from update_note_content: encrypting/decrypting a note is
+        really a two-step operation from the caller's side (re-encode the
+        content AND flip the flag). Keeping the flag change as its own
+        explicit method makes that second step visible in the code that
+        calls it, instead of silently smuggled into a generic content
+        update."""
+        note = self._repo.get_by_id(note_id)
+        if note is None:
+            raise ValueError(f"No note with id={note_id}")
+
+        note.is_encrypted = is_encrypted
         return self._repo.update(note)
 

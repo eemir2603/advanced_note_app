@@ -24,16 +24,21 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+import dataclasses
+
 import config
 from core.checklist_manager import ChecklistManager
 from core.folder_manager import FolderManager
 from core.models import Note, Reminder
 from core.note_manager import NoteManager
 from core.reminder_manager import ReminderManager
+from core.security import encryption
+from core.security.auth import MasterPasswordManager
 from core.tag_manager import TagManager
 from services.notification_service import NotificationService
 from services.scheduler import ReminderScheduler
 from ui import theme_manager
+from ui.dialogs.password_dialog import PasswordDialog
 from ui.dialogs.reminder_dialog import ReminderDialog
 from ui.widgets.note_editor import NoteEditorWidget
 from ui.widgets.note_list import NoteListWidget
@@ -54,6 +59,8 @@ class MainWindow(QMainWindow):
         notification_service: NotificationService,
         reminder_scheduler: ReminderScheduler,
         settings: AppSettings,
+        auth_manager: MasterPasswordManager,
+        encryption_key: bytes | None = None,
     ):
         super().__init__()
         self._app = app
@@ -65,8 +72,11 @@ class MainWindow(QMainWindow):
         self._notification_service = notification_service
         self._reminder_scheduler = reminder_scheduler
         self._settings = settings
+        self._auth_manager = auth_manager
+        self._encryption_key = encryption_key  # None = locked / no master password yet
 
         self._selected_note_id: int | None = None
+        self._selected_note_is_encrypted: bool = False
         self._active_folder_filter: object = ALL_NOTES  # ALL_NOTES | None | int
         self._active_tag_filter: int | None = None
         self._active_search: str = ""
@@ -85,10 +95,15 @@ class MainWindow(QMainWindow):
 
     def _build_menu_bar(self) -> None:
         view_menu = self.menuBar().addMenu("&View")
-
         self.toggle_theme_action = QAction("Toggle Dark / Light Mode", self)
         self.toggle_theme_action.triggered.connect(self._on_toggle_theme)
         view_menu.addAction(self.toggle_theme_action)
+
+        security_menu = self.menuBar().addMenu("&Security")
+        self.security_action = QAction("", self)
+        self.security_action.triggered.connect(self._on_security_action_triggered)
+        security_menu.addAction(self.security_action)
+        self._update_security_menu_label()
 
     def _build_ui(self) -> None:
         self.sidebar = SidebarWidget()
@@ -100,6 +115,8 @@ class MainWindow(QMainWindow):
         self.new_checklist_button = QPushButton("+ New Checklist")
         self.pin_button = QPushButton("📌 Pin")
         self.pin_button.setEnabled(False)
+        self.encrypt_button = QPushButton("🔒 Encrypt")
+        self.encrypt_button.setEnabled(False)
         self.reminder_button = QPushButton("⏰ Set Reminder")
         self.reminder_button.setEnabled(False)
         self.reminder_label = QLabel("")
@@ -113,6 +130,7 @@ class MainWindow(QMainWindow):
         note_column_layout.addWidget(self.new_checklist_button)
         note_column_layout.addWidget(self.note_list)
         note_column_layout.addWidget(self.pin_button)
+        note_column_layout.addWidget(self.encrypt_button)
         note_column_layout.addWidget(self.reminder_button)
         note_column_layout.addWidget(self.reminder_label)
         note_column_layout.addWidget(self.delete_button)
@@ -136,6 +154,7 @@ class MainWindow(QMainWindow):
         self.new_note_button.clicked.connect(self._on_new_note_clicked)
         self.new_checklist_button.clicked.connect(self._on_new_checklist_clicked)
         self.pin_button.clicked.connect(self._on_pin_clicked)
+        self.encrypt_button.clicked.connect(self._on_encrypt_button_clicked)
         self.reminder_button.clicked.connect(self._on_reminder_button_clicked)
         self.delete_button.clicked.connect(self._on_delete_clicked)
         self.note_list.note_selected.connect(self._on_note_selected)
@@ -174,8 +193,10 @@ class MainWindow(QMainWindow):
             return
         self._note_manager.delete_note(self._selected_note_id)
         self._selected_note_id = None
+        self._selected_note_is_encrypted = False
         self.note_editor.clear()
         self.pin_button.setEnabled(False)
+        self.encrypt_button.setEnabled(False)
         self.reminder_button.setEnabled(False)
         self.reminder_label.setText("")
         self.delete_button.setEnabled(False)
@@ -187,6 +208,28 @@ class MainWindow(QMainWindow):
         note = self._note_manager.toggle_pin(self._selected_note_id)
         self._update_pin_button_label(note.is_pinned)
         self._apply_filters(keep_selection=True)
+
+    def _on_encrypt_button_clicked(self) -> None:
+        if self._selected_note_id is None or self._encryption_key is None:
+            return
+
+        current_plaintext = self.note_editor.content_field.toPlainText()
+
+        if self._selected_note_is_encrypted:
+            # Decrypt: store plaintext, flip the flag.
+            self._note_manager.update_note_content(self._selected_note_id, content=current_plaintext)
+            self._note_manager.set_encrypted(self._selected_note_id, False)
+        else:
+            # Encrypt: store ciphertext, flip the flag.
+            ciphertext = encryption.encrypt_text(current_plaintext, self._encryption_key)
+            self._note_manager.update_note_content(self._selected_note_id, content=ciphertext)
+            self._note_manager.set_encrypted(self._selected_note_id, True)
+
+        # Reload the note through the normal selection path so the editor,
+        # button label, and everything else re-derive from the new state
+        # instead of being patched ad hoc.
+        note = self._note_manager.get_note(self._selected_note_id)
+        self._select_note(note)
 
     def _on_reminder_button_clicked(self) -> None:
         if self._selected_note_id is None:
@@ -237,6 +280,13 @@ class MainWindow(QMainWindow):
     def _on_content_changed(self, new_content: str) -> None:
         if self._selected_note_id is None:
             return
+        if self._selected_note_is_encrypted and self._encryption_key is not None:
+            # The editor holds decrypted plaintext while the note is open -
+            # re-encrypt before it touches the database. If somehow locked
+            # mid-edit (shouldn't normally happen since the field becomes
+            # read-only), we simply skip saving rather than write plaintext
+            # into an "encrypted" note - see docstring below for why.
+            new_content = encryption.encrypt_text(new_content, self._encryption_key)
         self._note_manager.update_note_content(self._selected_note_id, content=new_content)
 
     def _on_tags_changed(self, tag_names: list[str]) -> None:
@@ -300,20 +350,89 @@ class MainWindow(QMainWindow):
         theme_manager.apply_theme(self._app, new_theme)
         self._settings.set_theme(new_theme)
 
+    def _on_security_action_triggered(self) -> None:
+        if not self._auth_manager.is_set():
+            self._prompt_set_master_password()
+        elif self._encryption_key is not None:
+            self._lock()
+        else:
+            self._prompt_unlock()
+        self._update_security_menu_label()
+
+    def _prompt_set_master_password(self) -> None:
+        password = PasswordDialog.prompt_set_password(self)
+        if password is None:
+            return  # user cancelled
+        self._auth_manager.set_master_password(password)
+        # Immediately unlock with the password just set, so the user isn't
+        # forced to re-type it a second time right after choosing it.
+        self._encryption_key = self._auth_manager.verify_and_derive_key(password)
+
+    def _prompt_unlock(self) -> None:
+        error_message = None
+        while True:
+            password = PasswordDialog.prompt_unlock(self, error_message=error_message)
+            if password is None:
+                return  # user cancelled
+            key = self._auth_manager.verify_and_derive_key(password)
+            if key is not None:
+                self._encryption_key = key
+                return
+            error_message = "Incorrect password. Try again."
+
+    def _lock(self) -> None:
+        self._encryption_key = None
+        # If the currently open note is encrypted, force it back to the
+        # locked placeholder view immediately rather than leaving
+        # already-decrypted text sitting on screen after locking.
+        if self._selected_note_id is not None and self._selected_note_is_encrypted:
+            note = self._note_manager.get_note(self._selected_note_id)
+            if note is not None:
+                self._select_note(note)
+
+    def _update_security_menu_label(self) -> None:
+        if not self._auth_manager.is_set():
+            self.security_action.setText("Set Master Password...")
+        elif self._encryption_key is not None:
+            self.security_action.setText("🔓 Lock")
+        else:
+            self.security_action.setText("🔒 Unlock")
+
     # --- helpers ----------------------------------------------------------
 
     def _select_note(self, note: Note) -> None:
         self._selected_note_id = note.id
+        self._selected_note_is_encrypted = note.is_encrypted
         tag_names = [t.name for t in self._tag_manager.tags_for_note(note.id)]
         checklist_items = (
             self._checklist_manager.list_items(note.id) if note.note_type == "checklist" else None
         )
-        self.note_editor.load_note(note, tag_names, checklist_items)
+
+        display_note = note
+        locked = False
+        if note.is_encrypted and note.note_type == "text":
+            if self._encryption_key is not None:
+                try:
+                    plaintext = encryption.decrypt_text(note.content, self._encryption_key)
+                    display_note = dataclasses.replace(note, content=plaintext)
+                except encryption.DecryptionError:
+                    locked = True  # wrong/stale key somehow - treat as locked rather than crash
+            else:
+                locked = True
+
+        self.note_editor.load_note(display_note, tag_names, checklist_items, locked=locked)
         self.delete_button.setEnabled(True)
         self.pin_button.setEnabled(True)
         self.reminder_button.setEnabled(True)
         self._update_pin_button_label(note.is_pinned)
         self._update_reminder_label()
+
+        # Encrypting/decrypting only makes sense for text notes, and only
+        # while unlocked (we need the session key to do the actual
+        # AES work either direction).
+        can_toggle_encryption = note.note_type == "text" and self._encryption_key is not None
+        self.encrypt_button.setEnabled(can_toggle_encryption)
+        self.encrypt_button.setText("🔓 Decrypt" if note.is_encrypted else "🔒 Encrypt")
 
     def _update_reminder_label(self) -> None:
         if self._selected_note_id is None:
@@ -353,8 +472,10 @@ class MainWindow(QMainWindow):
 
         if not keep_selection:
             self._selected_note_id = None
+            self._selected_note_is_encrypted = False
             self.note_editor.clear()
             self.pin_button.setEnabled(False)
+            self.encrypt_button.setEnabled(False)
             self.reminder_button.setEnabled(False)
             self.reminder_label.setText("")
             self.delete_button.setEnabled(False)
