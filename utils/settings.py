@@ -24,7 +24,10 @@ SETTINGS_PATH = config.DATA_DIR / "settings.json"
 
 DEFAULTS = {
     "theme": "dark",
+    "recent_note_ids": [],
 }
+
+MAX_RECENT_NOTES = 15
 
 
 class AppSettings:
@@ -49,5 +52,26 @@ class AppSettings:
 
     def set_theme(self, theme_name: str) -> None:
         self._data["theme"] = theme_name
+        self.save()
+
+    def get_recent_note_ids(self) -> list[int]:
+        """Most recently opened first."""
+        return list(self._data.get("recent_note_ids", []))
+
+    def add_recent_note(self, note_id: int) -> None:
+        """Pushes note_id to the front of the recent list, de-duplicating
+        (re-opening a note that's already in the list just moves it to the
+        top rather than creating a second entry) and capping the list so
+        it doesn't grow forever."""
+        recent = [nid for nid in self.get_recent_note_ids() if nid != note_id]
+        recent.insert(0, note_id)
+        self._data["recent_note_ids"] = recent[:MAX_RECENT_NOTES]
+        self.save()
+
+    def remove_recent_note(self, note_id: int) -> None:
+        """Called when a note is deleted, so the recent list doesn't keep
+        pointing at a note_id that no longer exists."""
+        recent = [nid for nid in self.get_recent_note_ids() if nid != note_id]
+        self._data["recent_note_ids"] = recent
         self.save()
 

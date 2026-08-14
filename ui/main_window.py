@@ -40,6 +40,7 @@ from services.scheduler import ReminderScheduler
 from ui import theme_manager
 from ui.dialogs.password_dialog import PasswordDialog
 from ui.dialogs.reminder_dialog import ReminderDialog
+from ui.dialogs.settings_dialog import SettingsDialog
 from ui.widgets.note_editor import NoteEditorWidget
 from ui.widgets.note_list import NoteListWidget
 from ui.widgets.search_bar import SearchBarWidget
@@ -88,12 +89,18 @@ class MainWindow(QMainWindow):
         self._build_ui()
         self._connect_signals()
         self._reload_sidebar()
+        self._refresh_recent_list()
         self._apply_filters()
 
         self._reminder_scheduler.reminder_due.connect(self._on_reminder_due)
         self._reminder_scheduler.start()
 
     def _build_menu_bar(self) -> None:
+        file_menu = self.menuBar().addMenu("&File")
+        settings_action = QAction("Settings...", self)
+        settings_action.triggered.connect(self._on_open_settings)
+        file_menu.addAction(settings_action)
+
         view_menu = self.menuBar().addMenu("&View")
         self.toggle_theme_action = QAction("Toggle Dark / Light Mode", self)
         self.toggle_theme_action.triggered.connect(self._on_toggle_theme)
@@ -170,6 +177,7 @@ class MainWindow(QMainWindow):
         self.sidebar.folder_selected.connect(self._on_folder_filter_changed)
         self.sidebar.tag_selected.connect(self._on_tag_filter_changed)
         self.sidebar.new_folder_requested.connect(self._on_new_folder_requested)
+        self.sidebar.recent_note_selected.connect(self._on_recent_note_selected)
 
         self.search_bar.search_changed.connect(self._on_search_changed)
 
@@ -192,6 +200,7 @@ class MainWindow(QMainWindow):
         if self._selected_note_id is None:
             return
         self._note_manager.delete_note(self._selected_note_id)
+        self._settings.remove_recent_note(self._selected_note_id)
         self._selected_note_id = None
         self._selected_note_is_encrypted = False
         self.note_editor.clear()
@@ -201,6 +210,7 @@ class MainWindow(QMainWindow):
         self.reminder_label.setText("")
         self.delete_button.setEnabled(False)
         self._apply_filters()
+        self._refresh_recent_list()
 
     def _on_pin_clicked(self) -> None:
         if self._selected_note_id is None:
@@ -344,11 +354,69 @@ class MainWindow(QMainWindow):
         self._folder_manager.create_folder(name)
         self._reload_sidebar()
 
+    def _on_recent_note_selected(self, note_id: int) -> None:
+        note = self._note_manager.get_note(note_id)
+        if note is not None:
+            self._select_note(note)
+
     def _on_toggle_theme(self) -> None:
         current = self._settings.get_theme()
         new_theme = "light" if current == "dark" else "dark"
         theme_manager.apply_theme(self._app, new_theme)
         self._settings.set_theme(new_theme)
+
+    def _on_open_settings(self) -> None:
+        dialog = SettingsDialog(
+            current_theme=self._settings.get_theme(),
+            master_password_is_set=self._auth_manager.is_set(),
+            is_unlocked=self._encryption_key is not None,
+            parent=self,
+        )
+        dialog.change_password_button.clicked.connect(lambda: self._change_master_password(dialog))
+        dialog.exec()
+
+        chosen_theme = dialog.selected_theme()
+        if chosen_theme != self._settings.get_theme():
+            theme_manager.apply_theme(self._app, chosen_theme)
+            self._settings.set_theme(chosen_theme)
+
+    def _change_master_password(self, settings_dialog: SettingsDialog) -> None:
+        if self._encryption_key is None:
+            return
+
+        new_password = SettingsDialog.prompt_new_password_pair(self)
+        if new_password is None:
+            return  # user cancelled
+
+        old_key = self._encryption_key
+
+        # Decrypt every currently-encrypted text note with the OLD key
+        # while we still have it, before touching anything on disk.
+        decrypted_notes: list[tuple[int, str]] = []
+        for note in self._note_manager.list_notes():
+            if note.is_encrypted and note.note_type == "text":
+                try:
+                    plaintext = encryption.decrypt_text(note.content, old_key)
+                    decrypted_notes.append((note.id, plaintext))
+                except encryption.DecryptionError:
+                    continue  # skip anything that somehow fails rather than aborting the whole operation
+
+        self._auth_manager.set_master_password(new_password)
+        new_key = self._auth_manager.verify_and_derive_key(new_password)
+
+        for note_id, plaintext in decrypted_notes:
+            ciphertext = encryption.encrypt_text(plaintext, new_key)
+            self._note_manager.update_note_content(note_id, content=ciphertext)
+
+        self._encryption_key = new_key
+        self._update_security_menu_label()
+        settings_dialog.accept()
+
+        QMessageBox.information(
+            self,
+            "Password Changed",
+            f"Master password changed. {len(decrypted_notes)} encrypted note(s) re-encrypted.",
+        )
 
     def _on_security_action_triggered(self) -> None:
         if not self._auth_manager.is_set():
@@ -433,6 +501,18 @@ class MainWindow(QMainWindow):
         can_toggle_encryption = note.note_type == "text" and self._encryption_key is not None
         self.encrypt_button.setEnabled(can_toggle_encryption)
         self.encrypt_button.setText("🔓 Decrypt" if note.is_encrypted else "🔒 Encrypt")
+
+        self._settings.add_recent_note(note.id)
+        self._refresh_recent_list()
+
+    def _refresh_recent_list(self) -> None:
+        recent_ids = self._settings.get_recent_note_ids()
+        recent_notes = []
+        for note_id in recent_ids:
+            note = self._note_manager.get_note(note_id)
+            if note is not None:  # skip ids for notes that were since deleted
+                recent_notes.append(note)
+        self.sidebar.refresh_recent(recent_notes)
 
     def _update_reminder_label(self) -> None:
         if self._selected_note_id is None:

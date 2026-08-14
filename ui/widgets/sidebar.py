@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from core.models import Folder, Tag
+from core.models import Folder, Note, Tag
 
 ALL_NOTES = "all"  # sentinel: folder_selected emits this for "show everything"
 
@@ -38,6 +38,7 @@ class SidebarWidget(QWidget):
     folder_selected = Signal(object)   # ALL_NOTES | None (unfiled) | int (folder id)
     tag_selected = Signal(object)      # None (clear filter) | int (tag id)
     new_folder_requested = Signal(str)
+    recent_note_selected = Signal(int)  # note id
 
     def __init__(self):
         super().__init__()
@@ -50,16 +51,23 @@ class SidebarWidget(QWidget):
         self.tag_list = QListWidget()
         self.tag_list.setSelectionMode(QAbstractItemView.SingleSelection)
 
+        self.recent_list = QListWidget()
+        self.recent_list.setSelectionMode(QAbstractItemView.SingleSelection)
+        self.recent_list.setMaximumHeight(120)
+
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel("Folders"))
         layout.addWidget(self.new_folder_button)
         layout.addWidget(self.folder_list, stretch=1)
         layout.addWidget(QLabel("Tags"))
         layout.addWidget(self.tag_list, stretch=1)
+        layout.addWidget(QLabel("Recent"))
+        layout.addWidget(self.recent_list)
 
         self.new_folder_button.clicked.connect(self._on_new_folder_clicked)
         self.folder_list.currentItemChanged.connect(self._on_folder_changed)
         self.tag_list.currentItemChanged.connect(self._on_tag_changed)
+        self.recent_list.itemClicked.connect(self._on_recent_clicked)
 
     def refresh_folders(self, folders: list[Folder]) -> None:
         """Rebuilds the folder list: All Notes, Unfiled, then every real
@@ -99,6 +107,19 @@ class SidebarWidget(QWidget):
     def clear_tag_selection(self) -> None:
         self.tag_list.clearSelection()
         self.tag_list.setCurrentItem(None)
+
+    def refresh_recent(self, recent_notes: list[Note]) -> None:
+        """recent_notes should already be ordered most-recent-first by the
+        caller (MainWindow), since the sidebar doesn't know anything about
+        recency itself - it just renders whatever list it's given."""
+        self.recent_list.clear()
+        for note in recent_notes:
+            item = QListWidgetItem(note.title)
+            item.setData(Qt.UserRole, note.id)
+            self.recent_list.addItem(item)
+
+    def _on_recent_clicked(self, item: QListWidgetItem) -> None:
+        self.recent_note_selected.emit(item.data(Qt.UserRole))
 
     def _on_new_folder_clicked(self) -> None:
         name, ok = QInputDialog.getText(self, "New Folder", "Folder name:")

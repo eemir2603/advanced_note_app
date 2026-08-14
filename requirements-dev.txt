@@ -1,0 +1,5 @@
+# Development/build-only dependencies - not needed to just run the app.
+# Install with: pip install -r requirements-dev.txt
+-r requirements.txt
+pyinstaller>=6.0
+
